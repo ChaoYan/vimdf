@@ -5,6 +5,29 @@ All notable changes to VimDF will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-20 (fork)
+
+### Added
+- **Margin cropping (view-only)** — trims the white margins around a page so
+  the text is enlarged by the page-fit / page-width zoom presets:
+  - `zc` toggles between off and auto-detected margins; `:crop
+    [on|off|auto|manual]` picks a mode explicitly (`on` = `auto`; bare `:crop`
+    toggles). The choice is remembered per document and overrides the
+    Options default.
+  - **Auto** renders each page once at low resolution, takes the bounding box
+    of everything that differs from the page background (row/column ink
+    counts ignore stray speckles), adds padding and caches the result per
+    document. Blank, full-bleed and implausibly small boxes are left alone.
+  - **Manual** margins (top/right/bottom/left, percent) plus auto padding are
+    set in Options.
+  - Implemented by narrowing the view box PDF.js sees for each page
+    (`PDFPageProxy._pageInfo.view`, which `getViewport()` reads), so canvas,
+    text layer, links, search and caret mode all follow. The PDF file is not
+    modified: Download returns the original bytes and Print stays uncropped.
+    Works in split panes too.
+  - Highlights are now stored relative to the uncropped page and mapped at
+    render time, so toggling crop never shifts existing highlights.
+
 ## [0.8.1] - 2026-12-05
 
 ### Changed

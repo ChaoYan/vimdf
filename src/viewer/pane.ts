@@ -322,14 +322,21 @@ export abstract class Pane {
    * zoom. Legacy marks (no pdf coords, only scrollTop/scrollLeft) fall
    * through to a direct scrollTo — those will still drift after zoom, but
    * the user can re-set them to migrate.
+   *
+   * `clampToPage` keeps the landing spot on the anchor's page even when the
+   * anchor itself is no longer where the page starts — e.g. a crop switch
+   * shrinks the page under a mark that sat in the old white margin.
    */
-  restoreMarkAnchor(mark: {
-    page: number;
-    xPdf?: number;
-    yPdf?: number;
-    scrollTop?: number;
-    scrollLeft?: number;
-  }): void {
+  restoreMarkAnchor(
+    mark: {
+      page: number;
+      xPdf?: number;
+      yPdf?: number;
+      scrollTop?: number;
+      scrollLeft?: number;
+    },
+    opts: { clampToPage?: boolean } = {},
+  ): void {
     this.goToPage(mark.page);
     // Two RAFs: page switch + layout settle. Same pattern as
     // `flashScrollToLine` — without this, the page view's viewport isn't
@@ -359,9 +366,9 @@ export abstract class Pane {
             );
             const pageRect = pageEl.getBoundingClientRect();
             const containerRect = this.container.getBoundingClientRect();
-            const top =
+            let top =
               pageRect.top - containerRect.top + this.container.scrollTop + vy;
-            const left =
+            let left =
               pageRect.left -
               containerRect.left +
               this.container.scrollLeft +
@@ -374,9 +381,29 @@ export abstract class Pane {
               0,
               this.container.scrollWidth - this.container.clientWidth,
             );
+            if (opts.clampToPage) {
+              const pageTop = pageRect.top - containerRect.top + this.container.scrollTop;
+              const pageLeft =
+                pageRect.left - containerRect.left + this.container.scrollLeft;
+              const loTop = Math.max(0, pageTop);
+              const hiTop = Math.min(
+                maxTop,
+                Math.max(pageTop, pageTop + pageRect.height - this.container.clientHeight),
+              );
+              const loLeft = Math.max(0, pageLeft);
+              const hiLeft = Math.min(
+                maxLeft,
+                Math.max(pageLeft, pageLeft + pageRect.width - this.container.clientWidth),
+              );
+              top = Math.max(loTop, Math.min(hiTop, top));
+              left = Math.max(loLeft, Math.min(hiLeft, left));
+            } else {
+              top = Math.max(0, Math.min(maxTop, top));
+              left = Math.max(0, Math.min(maxLeft, left));
+            }
             this.container.scrollTo({
-              top: Math.max(0, Math.min(maxTop, top)),
-              left: Math.max(0, Math.min(maxLeft, left)),
+              top,
+              left,
               behavior: "auto",
             });
             return;

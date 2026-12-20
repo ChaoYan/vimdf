@@ -105,6 +105,32 @@ export class RefPane extends Pane {
     else release();
   }
 
+  /**
+   * Rebuild the page views after a document-wide layout change (margin
+   * cropping moved the page view boxes). Keeps this pane's page, zoom and
+   * top-left anchor, clamped onto the page — the old anchor may have sat in
+   * a margin that no longer exists.
+   */
+  async rebuildForCrop(): Promise<void> {
+    const doc = this.main.pdfDocument;
+    if (!this.isOpen || !doc) return;
+    const page = this.currentPage;
+    const scale = this.shownScaleValue();
+    const anchor = this.captureMarkAnchor();
+    const gen = ++this.generation;
+    const ready = new Promise<void>((resolve) => {
+      this.eventBus.on("pagesinit", () => resolve(), { once: true });
+    });
+    this.pdfViewer.setDocument(doc);
+    this.linkService.setDocument(doc, null);
+    await ready;
+    if (gen !== this.generation || !this.isOpen) return;
+    this.pdfViewer.currentScaleValue = scale;
+    if (anchor) this.restoreMarkAnchor(anchor, { clampToPage: true });
+    else this.goToPage(page);
+    this.main.updateStatus();
+  }
+
   private setLayout(direction: SplitDirection | null): void {
     this.direction = direction;
     const body = document.body.classList;

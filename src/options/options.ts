@@ -3,6 +3,7 @@ import {
   loadSettings,
   resetSettings,
   saveSettings,
+  type CropMode,
   type OutlineOBehavior,
   type Settings,
   type Theme,
@@ -54,6 +55,20 @@ const fields = {
   statusBarFg: document.getElementById("statusBarFg") as HTMLInputElement,
   statusBarFontSize: document.getElementById(
     "statusBarFontSize",
+  ) as HTMLInputElement,
+  cropMode: document.getElementById("cropMode") as HTMLSelectElement,
+  cropPaddingMm: document.getElementById(
+    "cropPaddingMm",
+  ) as HTMLInputElement,
+  cropMarginTop: document.getElementById("cropMarginTop") as HTMLInputElement,
+  cropMarginRight: document.getElementById(
+    "cropMarginRight",
+  ) as HTMLInputElement,
+  cropMarginBottom: document.getElementById(
+    "cropMarginBottom",
+  ) as HTMLInputElement,
+  cropMarginLeft: document.getElementById(
+    "cropMarginLeft",
   ) as HTMLInputElement,
 };
 
@@ -182,6 +197,12 @@ function apply(settings: Settings): void {
   applyColor(fields.statusBarBg, settings.statusBarBg, "#252525");
   applyColor(fields.statusBarFg, settings.statusBarFg, "#c0c0c0");
   fields.statusBarFontSize.value = String(settings.statusBarFontSize);
+  fields.cropMode.value = settings.cropMode;
+  fields.cropPaddingMm.value = String(settings.cropPaddingMm);
+  fields.cropMarginTop.value = String(settings.cropMarginTop);
+  fields.cropMarginRight.value = String(settings.cropMarginRight);
+  fields.cropMarginBottom.value = String(settings.cropMarginBottom);
+  fields.cropMarginLeft.value = String(settings.cropMarginLeft);
 }
 
 function applyKey(el: HTMLInputElement, raw: string): void {
@@ -249,6 +270,12 @@ function readForm(): Partial<Settings> {
       24,
       12,
     ),
+    cropMode: fields.cropMode.value as CropMode,
+    cropPaddingMm: clamp(parseFloat(fields.cropPaddingMm.value), 0, 30, 2),
+    cropMarginTop: clamp(parseFloat(fields.cropMarginTop.value), 0, 45, 5),
+    cropMarginRight: clamp(parseFloat(fields.cropMarginRight.value), 0, 45, 5),
+    cropMarginBottom: clamp(parseFloat(fields.cropMarginBottom.value), 0, 45, 5),
+    cropMarginLeft: clamp(parseFloat(fields.cropMarginLeft.value), 0, 45, 5),
   };
 }
 

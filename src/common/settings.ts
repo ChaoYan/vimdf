@@ -7,6 +7,13 @@ export type Theme = "dark" | "light" | "auto";
 
 export type OutlineOBehavior = "toggle" | "refocus";
 
+/** Margin cropping: off, auto-detected from page content, or fixed margins. */
+export type CropMode = "off" | "auto" | "manual";
+
+export function isCropMode(v: unknown): v is CropMode {
+  return v === "off" || v === "auto" || v === "manual";
+}
+
 export interface Settings {
   theme: Theme;
   scrollStep: number; // px per j/k press
@@ -45,6 +52,17 @@ export interface Settings {
   statusBarBg: string;
   statusBarFg: string;
   statusBarFontSize: number; // px
+  // Margin cropping (view-only; the PDF file is never modified). Documents
+  // with an explicit `:crop` / `zc` choice remember it themselves; this is
+  // the default for the rest.
+  cropMode: CropMode;
+  // Breathing room kept around auto-detected content, in millimetres.
+  cropPaddingMm: number;
+  // Manual margins, percent of the page's visible width / height (0–45).
+  cropMarginTop: number;
+  cropMarginRight: number;
+  cropMarginBottom: number;
+  cropMarginLeft: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -67,6 +85,12 @@ export const DEFAULT_SETTINGS: Settings = {
   statusBarBg: "",
   statusBarFg: "",
   statusBarFontSize: 12,
+  cropMode: "off",
+  cropPaddingMm: 2,
+  cropMarginTop: 5,
+  cropMarginRight: 5,
+  cropMarginBottom: 5,
+  cropMarginLeft: 5,
 };
 
 export async function loadSettings(): Promise<Settings> {

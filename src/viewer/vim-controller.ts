@@ -2,7 +2,7 @@ import type { Viewer } from "./viewer";
 import type { Pane } from "./pane";
 import type { MarksStore } from "./marks";
 import type { SearchController } from "./search";
-import type { Settings } from "../common/settings";
+import type { CropMode, Settings } from "../common/settings";
 import {
   activateFocusedOutline,
   clearOutlineFocus,
@@ -592,6 +592,17 @@ export class VimController {
       // fall through — g was not followed by a recognised key
     }
 
+    // Pending 'z' — view prefix: `zc` toggles margin cropping.
+    if (this.pendingZ) {
+      this.pendingZ = false;
+      if (key === "c" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        this.runCrop("toggle");
+        return;
+      }
+      // fall through — z was not followed by a recognised key
+    }
+
     // Count prefix for {n}G
     if (/^[0-9]$/.test(key) && !(key === "0" && this.pendingCount === "")) {
       // Reserve lone "0" for zoom reset; once a count is started, 0 is digit.
@@ -800,6 +811,11 @@ export class VimController {
         this.caretMode.enterInsert();
         return;
 
+      case "z":
+        e.preventDefault();
+        this.pendingZ = true;
+        return;
+
       case "/":
         e.preventDefault();
         this.enterSearch();
@@ -819,6 +835,7 @@ export class VimController {
         this.pendingCount = "";
         this.pendingG = false;
         this.pendingMark = null;
+        this.pendingZ = false;
         this.search.clear();
         return;
     }
@@ -903,7 +920,33 @@ export class VimController {
       this.windowCommand(winCmd);
       return;
     }
+    // `:crop [on|off|auto|manual]` — view-only margin cropping for this
+    // document. `on` is an alias for `auto`; bare `:crop` toggles.
+    if (/^cr(o(p)?)?(\s|$)/i.test(name)) {
+      const arg = name.trim().split(/\s+/)[1]?.toLowerCase() ?? "";
+      if (arg === "" || arg === "toggle") this.runCrop("toggle");
+      else if (arg === "on" || arg === "auto") this.runCrop("auto");
+      else if (arg === "off") this.runCrop("off");
+      else if (arg === "manual" || arg === "man") this.runCrop("manual");
+      else this.flashStatus(`crop: expected on|off|auto|manual, got ${arg}`);
+      return;
+    }
     this.flashStatus(`Not an editor command: ${cmd}`);
+  }
+
+  /** Apply a crop mode (`zc` / `:crop`) and report the outcome in the status bar. */
+  private runCrop(arg: "toggle" | CropMode): void {
+    const viewer = this.viewer;
+    const work =
+      arg === "toggle"
+        ? viewer.toggleCrop()
+        : viewer.setCropMode(arg).then(() => viewer.cropMode);
+    void work
+      .then((mode) => this.flashStatus(`crop: ${mode}`))
+      .catch((err) => {
+        console.error("crop failed:", err);
+        this.flashStatus("crop failed");
+      });
   }
 
   /** The pane in direction h/j/k/l, if there is one. The reference pane sits

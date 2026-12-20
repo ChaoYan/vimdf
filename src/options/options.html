@@ -241,6 +241,95 @@
         </label>
       </section>
 
+      <section>
+        <h2>Margin cropping</h2>
+        <p class="hint">
+          Trims page margins in the viewer only &mdash; the PDF file is not
+          modified, Download returns the original and Print stays uncropped.
+          <code>zc</code> or <code>:crop</code> toggles it while reading;
+          a per-document choice is remembered and wins over this default.
+        </p>
+        <label class="row">
+          <span>
+            Default for a document
+            <small>Applies when the document has no <code>:crop</code> choice of its own</small>
+          </span>
+          <select id="cropMode">
+            <option value="off">Off</option>
+            <option value="auto">Auto-detect margins</option>
+            <option value="manual">Manual margins</option>
+          </select>
+        </label>
+        <label class="row">
+          <span>
+            Auto padding
+            <small>breathing room kept around auto-detected content</small>
+          </span>
+          <div class="zoom-field">
+            <input
+              type="number"
+              id="cropPaddingMm"
+              min="0"
+              max="30"
+              step="0.5"
+            />
+            <span>mm</span>
+          </div>
+        </label>
+        <label class="row">
+          <span>Manual margin &mdash; top <small>percent of page height</small></span>
+          <div class="zoom-field">
+            <input
+              type="number"
+              id="cropMarginTop"
+              min="0"
+              max="45"
+              step="0.5"
+            />
+            <span>%</span>
+          </div>
+        </label>
+        <label class="row">
+          <span>Manual margin &mdash; bottom</span>
+          <div class="zoom-field">
+            <input
+              type="number"
+              id="cropMarginBottom"
+              min="0"
+              max="45"
+              step="0.5"
+            />
+            <span>%</span>
+          </div>
+        </label>
+        <label class="row">
+          <span>Manual margin &mdash; left <small>percent of page width</small></span>
+          <div class="zoom-field">
+            <input
+              type="number"
+              id="cropMarginLeft"
+              min="0"
+              max="45"
+              step="0.5"
+            />
+            <span>%</span>
+          </div>
+        </label>
+        <label class="row">
+          <span>Manual margin &mdash; right</span>
+          <div class="zoom-field">
+            <input
+              type="number"
+              id="cropMarginRight"
+              min="0"
+              max="45"
+              step="0.5"
+            />
+            <span>%</span>
+          </div>
+        </label>
+      </section>
+
       <section class="actions">
         <span id="status" aria-live="polite"></span>
         <button id="reset" type="button">Reset to defaults</button>

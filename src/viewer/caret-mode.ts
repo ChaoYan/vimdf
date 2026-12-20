@@ -1813,7 +1813,9 @@ export class CaretMode {
           h: (ob - ot) / refRect.height,
         });
       }
-      return out;
+      // Rects above are fractions of the page as displayed (possibly
+      // cropped); highlights are stored relative to the uncropped page.
+      return out.map((r) => this.viewer.toStoredHighlightRect(r));
     }
 
     let [s, end] = orderCarets(r.start, r.end);
@@ -1849,7 +1851,7 @@ export class CaretMode {
         });
       }
     }
-    return out;
+    return out.map((r) => this.viewer.toStoredHighlightRect(r));
   }
 
   private highlightRefRect(pageEl: HTMLElement): DOMRect {

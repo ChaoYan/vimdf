@@ -8,14 +8,38 @@
  * public exports — but the approach is the same and the output matches
  * what users expect from Chrome's built-in viewer.
  */
-import type { PDFDocumentProxy } from "pdfjs-dist";
+import type { PDFDocumentProxy, PDFPageProxy, PageViewport } from "pdfjs-dist";
+import { makePdfViewport, type Box } from "./crop";
 
 const PRINT_DPI = 150;
 const CSS_UNITS = PRINT_DPI / 72;
 
 let inFlight = false;
 
-export async function printPdf(pdfDocument: PDFDocumentProxy): Promise<void> {
+/**
+ * The page's viewport for printing. Margin cropping only changes what the
+ * page proxy advertises, so `originalView` (the file's own view box) is
+ * handed in to print the document as it was authored, not as it is trimmed
+ * on screen. Without it (or without a known original box) this falls back
+ * to the page's current viewport.
+ */
+function viewportFor(
+  page: PDFPageProxy,
+  pageNumber: number,
+  scale: number,
+  originalView?: (pageNumber: number) => number[] | null,
+): PageViewport {
+  const view = originalView?.(pageNumber);
+  if (view) {
+    return makePdfViewport(view as Box, page.rotate, scale, page.userUnit ?? 1);
+  }
+  return page.getViewport({ scale });
+}
+
+export async function printPdf(
+  pdfDocument: PDFDocumentProxy,
+  originalView?: (pageNumber: number) => number[] | null,
+): Promise<void> {
   if (inFlight) return;
   inFlight = true;
 
@@ -25,7 +49,7 @@ export async function printPdf(pdfDocument: PDFDocumentProxy): Promise<void> {
   // bottom whenever the PDF's aspect ratio differs. PDF.js's PDFPrintService
   // does the same thing.
   const firstPage = await pdfDocument.getPage(1);
-  const firstView = firstPage.getViewport({ scale: 1 });
+  const firstView = viewportFor(firstPage, 1, 1, originalView);
   const pageWidthPt = firstView.width;
   const pageHeightPt = firstView.height;
 
@@ -70,7 +94,7 @@ export async function printPdf(pdfDocument: PDFDocumentProxy): Promise<void> {
   try {
     for (let i = 1; i <= pdfDocument.numPages; i++) {
       const page = i === 1 ? firstPage : await pdfDocument.getPage(i);
-      const viewport = page.getViewport({ scale: CSS_UNITS });
+      const viewport = viewportFor(page, i, CSS_UNITS, originalView);
       const canvas = document.createElement("canvas");
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
@@ -83,7 +107,7 @@ export async function printPdf(pdfDocument: PDFDocumentProxy): Promise<void> {
       // Per-page exact PDF dimensions in pt. When pages differ from the
       // first (@page size), the browser scales this box to fit and the
       // canvas fills it without leaving blank strips.
-      const vpPage = page.getViewport({ scale: 1 });
+      const vpPage = viewportFor(page, i, 1, originalView);
       wrap.style.width = `${vpPage.width}pt`;
       wrap.style.height = `${vpPage.height}pt`;
       wrap.appendChild(canvas);

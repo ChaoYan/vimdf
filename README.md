@@ -60,6 +60,7 @@ VimDF replaces Chrome's built-in PDF viewer with a modal, keyboard-driven one. I
     `yiw`, `yaw`, `yw`, `y$`, `2y3w`, `yy`, `Y` (= `y$`), and `Hiw` / `HH`
     to highlight the same ranges; `viw` / `vaw` select one in VISUAL
 - **Download / Print** — `Ctrl-S` opens a finder-styled save dialog (defaults to `~/Downloads/`, remembers your last subfolder, `Ctrl-↵` for a native "Save as…" picker). `Ctrl-P` prints with page sizes matched to the PDF
+- **Margin cropping (fork addition)** — `zc` toggles view-only margin trimming, `:crop [on|off|auto|manual]` picks a mode (`on` = auto-detect from page content; manual margins and padding live in Options). The choice is remembered per document. The file itself is untouched — Download returns the original and Print stays uncropped
 
   <p align="center">
     <img src="assets/store-screenshots/04-save-dialog.png" alt="VimDF save dialog" width="720">

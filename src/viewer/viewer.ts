@@ -17,13 +17,17 @@ import {
   HighlightStore,
   renderHighlightsForPage,
   type Highlight,
+  type HighlightRect,
 } from "./highlights";
 import {
   loadSettings,
   onSettingsChanged,
   resolveThemeClass,
+  isCropMode,
+  type CropMode,
   type Settings,
 } from "../common/settings";
+import { CropController } from "./crop";
 import { checkAndShowConflictWarning } from "./conflict-notification";
 import { checkAndShowUpdateNotification } from "./update-notification";
 import { downloadPdf, printPdf, suggestedFilename } from "./print";
@@ -84,9 +88,22 @@ export class Viewer extends Pane {
   /** The pane the status bar reports on: the focused one while split. */
   statusPane: Pane = this;
 
+  /** View-only margin cropping for the open document. */
+  readonly crop = new CropController();
+  /** Per-document `:crop` / `zc` choice; null = follow Options default. */
+  private cropModeChoice: CropMode | null = null;
+  /** Zoom to re-apply on the next `pagesinit` after a crop rebuild. */
+  private pendingScaleAfterRebuild: string | null = null;
+  /** Bumped per crop-mode application so stale async work bails. */
+  private cropApplySeq = 0;
+  /** Bumped per load so a superseded async load (margin detection) bails. */
+  private loadSeq = 0;
+
   // Other panes showing this document. They borrow `pdfDocument`, so they
   // are closed before it is destroyed, and they draw highlights too.
-  private secondaryPanes = new Set<Pane & { close(): void }>();
+  private secondaryPanes = new Set<
+    Pane & { close(): void; rebuildForCrop?: () => void }
+  >();
 
   private highlightStore: HighlightStore | null = null;
   private userHighlights: Highlight[] = [];
@@ -111,7 +128,11 @@ export class Viewer extends Pane {
     this.settings = settings;
 
     this.eventBus.on("pagesinit", () => {
-      this.pdfViewer.currentScaleValue = this.resolveInitialZoom();
+      // After a crop rebuild the zoom comes from the captured view state,
+      // not from the startup default.
+      const scale = this.pendingScaleAfterRebuild ?? this.resolveInitialZoom();
+      this.pendingScaleAfterRebuild = null;
+      this.pdfViewer.currentScaleValue = scale;
       this.updateStatus();
     });
 
@@ -178,9 +199,42 @@ export class Viewer extends Pane {
     // on screen) — release the old one only once pdf.js has stopped
     // referencing it, or its in-flight render tasks throw.
     const previous = this.pdfDocument;
-    this.pdfDocument = await loadingTask.promise;
-    this.pdfViewer.setDocument(this.pdfDocument);
-    this.linkService.setDocument(this.pdfDocument, null);
+    const seq = ++this.loadSeq;
+    this.pendingScaleAfterRebuild = null;
+    const doc = await loadingTask.promise;
+
+    // Margin cropping: an explicit per-document choice (from `:crop` / `zc`)
+    // wins over the Options default. Detection runs before PDFViewer sees
+    // the document, while page.view is still the raw file's view box.
+    const state = await this.readDocState();
+    if (seq !== this.loadSeq) {
+      void doc.destroy().catch(() => {});
+      return;
+    }
+    const choice = isCropMode(state.cropMode) ? state.cropMode : null;
+    const mode: CropMode = choice ?? this.settings.cropMode;
+    this.cropModeChoice = choice;
+    if (mode === "auto") this.setStatusCenter("measuring margins…");
+    await this.crop.prepare(
+      doc,
+      this.cropCacheKey(),
+      mode,
+      this.settings,
+      (done, total) => {
+        if (seq === this.loadSeq && mode === "auto") {
+          this.setStatusCenter(`measuring margins… ${done}/${total}`);
+        }
+      },
+    );
+    if (seq !== this.loadSeq) {
+      void doc.destroy().catch(() => {});
+      return;
+    }
+    this.clearStatusCenter();
+    this.pdfDocument = doc;
+    this.crop.install(doc);
+    this.pdfViewer.setDocument(doc);
+    this.linkService.setDocument(doc, null);
     for (const pane of this.secondaryPanes) pane.close();
     if (previous) void previous.destroy().catch(() => {});
 
@@ -297,12 +351,124 @@ export class Viewer extends Pane {
     if (!this.pdfDocument) return;
     this.setStatusCenter("preparing print…");
     try {
-      await printPdf(this.pdfDocument);
+      // Print the document as authored: cropping is a reading aid, not an
+      // edit to what the paper looks like on paper.
+      await printPdf(this.pdfDocument, (pageNumber) =>
+        this.crop.originalView(pageNumber - 1),
+      );
     } catch (err) {
       console.error("print failed:", err);
     } finally {
       this.clearStatusCenter();
     }
+  }
+
+  // --- Margin cropping (view-only) ---
+
+  /** Effective crop mode for the open document. */
+  get cropMode(): CropMode {
+    return this.crop.currentMode;
+  }
+
+  /**
+   * Convert a highlight rect drawn on the page as currently displayed
+   * (possibly cropped) into the uncropped-page fractions highlights are
+   * stored in.
+   */
+  toStoredHighlightRect(r: HighlightRect): HighlightRect {
+    return this.crop.rectVisibleToStored(r);
+  }
+
+  /**
+   * Switch margin cropping for the open document. Persisting the choice
+   * attaches it to the document, so it overrides the Options default on
+   * later opens too.
+   */
+  async setCropMode(
+    mode: CropMode,
+    opts: { persist?: boolean } = {},
+  ): Promise<void> {
+    if (opts.persist !== false && this.cropModeChoice !== mode) {
+      this.cropModeChoice = mode;
+      void this.saveCropChoice();
+    }
+    await this.applyCropMode(mode);
+  }
+
+  /** `zc`: toggle between off and auto-detected margin cropping. */
+  async toggleCrop(): Promise<CropMode> {
+    const next: CropMode = this.crop.currentMode === "off" ? "auto" : "off";
+    await this.setCropMode(next);
+    return this.crop.currentMode;
+  }
+
+  /**
+   * Options changed. A document without its own choice follows the new
+   * default; one that is already cropping picks up new manual margins or
+   * auto padding.
+   */
+  onCropSettingsChanged(): void {
+    if (!this.pdfDocument) return;
+    const desired = this.cropModeChoice ?? this.settings.cropMode;
+    if (desired === "off" && this.crop.currentMode === "off") return;
+    void this.applyCropMode(desired);
+  }
+
+  private async applyCropMode(mode: CropMode): Promise<void> {
+    const doc = this.pdfDocument;
+    if (!doc) return;
+    const seq = ++this.cropApplySeq;
+    if (mode === "auto") this.setStatusCenter("measuring margins…");
+    let changed = false;
+    try {
+      changed = await this.crop.setMode(mode, {
+        onProgress: (done, total) => {
+          if (
+            seq === this.cropApplySeq &&
+            this.pdfDocument === doc &&
+            this.crop.currentMode === "auto"
+          ) {
+            this.setStatusCenter(`measuring margins… ${done}/${total}`);
+          }
+        },
+      });
+    } finally {
+      if (seq === this.cropApplySeq && this.pdfDocument === doc) {
+        this.clearStatusCenter();
+      }
+    }
+    if (seq !== this.cropApplySeq || this.pdfDocument !== doc) return;
+    if (!changed) {
+      this.updateStatus();
+      return;
+    }
+    await this.rebuildViewsForCrop(seq);
+  }
+
+  /**
+   * PDF.js page views snapshot their viewport when created, so after the
+   * crop boxes change every leaf has to be re-created. Re-running
+   * setDocument is the supported way to do that; page, zoom and the
+   * top-left anchor are put back afterwards.
+   */
+  private async rebuildViewsForCrop(seq: number): Promise<void> {
+    const doc = this.pdfDocument;
+    if (!doc) return;
+    const page = this.currentPage;
+    const scale = this.pdfViewer.currentScaleValue;
+    const anchor = this.captureMarkAnchor();
+    this.pendingScaleAfterRebuild = scale;
+    const ready = new Promise<void>((resolve) => {
+      this.eventBus.on("pagesinit", () => resolve(), { once: true });
+    });
+    this.pdfViewer.setDocument(doc);
+    this.linkService.setDocument(doc, null);
+    await ready;
+    if (seq !== this.cropApplySeq || this.pdfDocument !== doc) return;
+    if (anchor) this.restoreMarkAnchor(anchor, { clampToPage: true });
+    else this.goToPage(page);
+    for (const pane of this.secondaryPanes) pane.rebuildForCrop?.();
+    this.updateStatus();
   }
 
   // --- Highlights ---
@@ -325,7 +491,9 @@ export class Viewer extends Pane {
     for (const idx of pages) this.renderHighlightsForPage(idx);
   }
 
-  addSecondaryPane(pane: Pane & { close(): void }): void {
+  addSecondaryPane(
+    pane: Pane & { close(): void; rebuildForCrop?: () => void },
+  ): void {
     this.secondaryPanes.add(pane);
   }
 
@@ -347,7 +515,15 @@ export class Viewer extends Pane {
       `.page[data-page-number="${pageIdx + 1}"]`,
     ) as HTMLElement | null;
     if (!pageEl) return;
-    renderHighlightsForPage(pageEl, pageIdx, this.userHighlights, (id) => {
+    // Stored rects are fractions of the _uncropped_ page; map them onto the
+    // page as it is displayed now (identity when nothing is cropped).
+    const highlights = this.userHighlights.map((h) => ({
+      ...h,
+      rects: h.rects
+        .filter((r) => r.pageIndex === pageIdx)
+        .map((r) => this.crop.rectStoredToVisible(r)),
+    }));
+    renderHighlightsForPage(pageEl, pageIdx, highlights, (id) => {
       void this.removeHighlight(id);
     });
   }
@@ -374,6 +550,45 @@ export class Viewer extends Pane {
 
   private storageKey(): string {
     return `vimdf:state:${Viewer.storageUrl(this.pdfUrl)}`;
+  }
+
+  /** Detection cache for auto-cropped margins, keyed on the same identity. */
+  private cropCacheKey(): string {
+    return `vimdf:crop:${Viewer.storageUrl(this.pdfUrl)}`;
+  }
+
+  private async readDocState(): Promise<{
+    page?: number;
+    scrollTop?: number;
+    cropMode?: string;
+  }> {
+    if (!this.pdfUrl) return {};
+    try {
+      const key = this.storageKey();
+      const r = await chrome.storage.local.get(key);
+      return (r[key] ?? {}) as {
+        page?: number;
+        scrollTop?: number;
+        cropMode?: string;
+      };
+    } catch {
+      return {};
+    }
+  }
+
+  /** Persist the per-document crop choice beside page / scroll state. */
+  private async saveCropChoice(): Promise<void> {
+    if (!this.pdfUrl) return;
+    try {
+      const key = this.storageKey();
+      const existing = await chrome.storage.local.get(key);
+      const prev = { ...((existing[key] ?? {}) as Record<string, unknown>) };
+      if (this.cropModeChoice === null) delete prev.cropMode;
+      else prev.cropMode = this.cropModeChoice;
+      await chrome.storage.local.set({ [key]: prev });
+    } catch {
+      // Non-fatal: the choice still holds for this tab.
+    }
   }
 
   private async saveState(): Promise<void> {
@@ -412,11 +627,7 @@ export class Viewer extends Pane {
 
   private async restoreState(): Promise<void> {
     if (!this.pdfUrl) return;
-    const key = this.storageKey();
-    const result = await chrome.storage.local.get(key);
-    const state = result[key] as
-      | { page?: number; scrollTop?: number }
-      | undefined;
+    const state = await this.readDocState();
     if (!state || !this.settings.rememberLastPage) return;
     const hasPage = typeof state.page === "number" && state.page > 1;
     const hasScroll =
@@ -740,6 +951,7 @@ async function main(): Promise<void> {
     vim.updateSettings(next);
     applyTheme(next.theme);
     applyCustomStyles(next);
+    viewer.onCropSettingsChanged();
   });
 
   // React to system color-scheme changes while theme is "auto".
