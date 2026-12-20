@@ -11,6 +11,8 @@
  *  visual         — charwise selection (v)
  *  visual-line    — linewise selection (V)
  *  visual-block   — rectangular selection (Ctrl-V / Ctrl-Q)
+ *  visual modes can also be entered straight from normal mode with
+ *  v / V / Ctrl-V (no `i` needed) via enterVisualFromNormal().
  *
  * Movement:
  *  h / l          — prev / next char

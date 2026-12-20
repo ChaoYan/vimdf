@@ -94,9 +94,9 @@ export class VimController {
   }
 
   /**
-   * The pane that motions, zoom, marks and finder jumps act on. Caret mode,
-   * search, link hints, the outline and the jump list always use the main
-   * pane; keys for those move focus back to it first.
+   * The pane that motions, zoom, page stepping, marks and finder jumps act
+   * on. Caret mode, search, link hints, the outline and the jump list always
+   * use the main pane; keys for those move focus back to it first.
    */
   private get pane(): Pane {
     // The split can also close underneath us (a dropped file replaces the
