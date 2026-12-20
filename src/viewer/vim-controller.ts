@@ -2,7 +2,8 @@ import type { Viewer } from "./viewer";
 import type { Pane } from "./pane";
 import type { MarksStore } from "./marks";
 import type { SearchController } from "./search";
-import type { CropMode, Settings } from "../common/settings";
+import type { CropMode, Settings, Theme } from "../common/settings";
+import { saveSettings } from "../common/settings";
 import {
   activateFocusedOutline,
   clearOutlineFocus,
@@ -592,13 +593,39 @@ export class VimController {
       // fall through — g was not followed by a recognised key
     }
 
-    // Pending 'z' — view prefix: `zc` toggles margin cropping.
+    // Pending 'z' — view prefix. `zc` toggles margin cropping; the rest are
+    // zoom presets and the dark/light theme toggle. Handled here (before the
+    // fall-through) so e.g. `zf` doesn't reach link hints and `zd` doesn't
+    // reach the `d` half-page alias.
     if (this.pendingZ) {
       this.pendingZ = false;
-      if (key === "c" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault();
-        this.runCrop("toggle");
-        return;
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        switch (key) {
+          case "c":
+            e.preventDefault();
+            this.runCrop("toggle");
+            return;
+          case "f":
+            e.preventDefault();
+            this.pane.fitPage();
+            return;
+          case "h":
+            e.preventDefault();
+            this.pane.fitHeight();
+            return;
+          case "w":
+            e.preventDefault();
+            this.pane.fitWidth();
+            return;
+          case "1":
+            e.preventDefault();
+            this.pane.actualSize();
+            return;
+          case "d":
+            e.preventDefault();
+            this.toggleTheme();
+            return;
+        }
       }
       // fall through — z was not followed by a recognised key
     }
@@ -641,6 +668,10 @@ export class VimController {
           e.preventDefault();
           this.jumpForward();
           return;
+        case "v":
+          e.preventDefault();
+          this.caretMode.enterVisualFromNormal("visual-block");
+          return;
       }
     }
 
@@ -681,7 +712,7 @@ export class VimController {
     // tab, Cmd+± / Cmd+0 zoom, ...) pass through untouched. Shift is
     // allowed — it's how we get T / J / K / H / L / G / N from their
     // lowercase counterparts. Modifier combos that VimDF *does* want
-    // (Ctrl-{d,u,f,b,o,i}, user-defined aliases) are matched earlier in
+    // (Ctrl-{d,u,f,b,o,i,v}, user-defined aliases) are matched earlier in
     // this function and `return` before reaching here.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
@@ -701,6 +732,19 @@ export class VimController {
       case "l":
         e.preventDefault();
         this.handleScroll(e, "l", "x", 1, s.hScrollStep);
+        return;
+
+      case "]":
+        e.preventDefault();
+        if (this.pane.numPages > 0) {
+          this.pane.goToPage(this.pane.currentPage + 1);
+        }
+        return;
+      case "[":
+        e.preventDefault();
+        if (this.pane.numPages > 0) {
+          this.pane.goToPage(this.pane.currentPage - 1);
+        }
         return;
 
       case "g":
@@ -809,6 +853,15 @@ export class VimController {
       case "i":
         e.preventDefault();
         this.caretMode.enterInsert();
+        return;
+
+      case "v":
+        e.preventDefault();
+        this.caretMode.enterVisualFromNormal("visual");
+        return;
+      case "V":
+        e.preventDefault();
+        this.caretMode.enterVisualFromNormal("visual-line");
         return;
 
       case "z":
@@ -931,7 +984,33 @@ export class VimController {
       else this.flashStatus(`crop: expected on|off|auto|manual, got ${arg}`);
       return;
     }
+    // `:theme [auto|dark|light]` — UI + PDF page theme. Bare `:theme` toggles
+    // dark / light (same as `zd`); `auto` follows the system preference.
+    if (/^the(me)?(\s|$)/i.test(name)) {
+      const arg = name.trim().split(/\s+/)[1]?.toLowerCase() ?? "";
+      if (arg === "" || arg === "toggle") this.toggleTheme();
+      else if (arg === "auto" || arg === "dark" || arg === "light") {
+        this.setTheme(arg);
+      } else {
+        this.flashStatus(`theme: expected auto|dark|light, got ${arg}`);
+      }
+      return;
+    }
     this.flashStatus(`Not an editor command: ${cmd}`);
+  }
+
+  private setTheme(theme: Theme): void {
+    void saveSettings({ theme })
+      .then(() => this.flashStatus(`theme: ${theme}`))
+      .catch((err) => {
+        console.error("theme change failed:", err);
+        this.flashStatus("theme change failed");
+      });
+  }
+
+  private toggleTheme(): void {
+    const dark = document.body.classList.contains("theme-dark");
+    this.setTheme(dark ? "light" : "dark");
   }
 
   /** Apply a crop mode (`zc` / `:crop`) and report the outcome in the status bar. */

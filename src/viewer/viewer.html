@@ -66,6 +66,7 @@
           <tr><td>Ctrl-f / Ctrl-b</td><td>Full page down / up</td></tr>
           <tr><td>gg / G</td><td>First / last page</td></tr>
           <tr><td>{n}G</td><td>Go to page n</td></tr>
+          <tr><td>] / [</td><td>Next / previous page (top aligned)</td></tr>
 
           <tr><th colspan="2">Tabs</th></tr>
           <tr><td>J / K</td><td>Previous / next tab (swappable in Options)</td></tr>
@@ -89,6 +90,7 @@
           <tr><td>:only / :vsp / :sp</td><td>Keep only this pane / split side by side / stacked</td></tr>
           <tr><td>:{n}</td><td>Go to page n</td></tr>
           <tr><td>:crop [on|off|auto|manual]</td><td>View-only margin cropping for this document (bare :crop toggles; on = auto; remembered per document)</td></tr>
+          <tr><td>:theme [auto|dark|light]</td><td>UI and PDF page theme (bare :theme toggles dark / light; auto follows the system)</td></tr>
 
           <tr><th colspan="2">Search</th></tr>
           <tr><td>/</td><td>Search</td></tr>
@@ -108,7 +110,9 @@
           <tr><th colspan="2">View</th></tr>
           <tr><td>+ / = / -</td><td>Zoom in / out</td></tr>
           <tr><td>0</td><td>Fit width</td></tr>
+          <tr><td>zf / zh / zw / z1</td><td>Fit page / fit height / fit width / actual size (100%)</td></tr>
           <tr><td>zc</td><td>Toggle margin cropping (auto &#8646; off; manual margins live in Options)</td></tr>
+          <tr><td>zd</td><td>Toggle dark / light theme (PDF pages follow the dark theme)</td></tr>
           <tr><td>o</td><td>Toggle outline (focuses the current section; Options can make it refocus instead of close)</td></tr>
           <tr><td>j/k or &#8595;/&#8593;, Enter (in outline)</td><td>Move selection, jump to section</td></tr>
           <tr><td>Ctrl-d/u/f/b, gg/G (in outline)</td><td>Half / full page, first / last section</td></tr>
@@ -137,6 +141,7 @@
 
           <tr><th colspan="2">Caret mode</th></tr>
           <tr><td>i</td><td>Enter CARET mode (caret on text layer)</td></tr>
+          <tr><td>v / V / Ctrl-V</td><td>Enter VISUAL (char / line / block) directly from normal mode too</td></tr>
           <tr><td>h / l</td><td>Prev / next character</td></tr>
           <tr><td>w / b</td><td>Next / prev word start</td></tr>
           <tr><td>e</td><td>Next word end</td></tr>

@@ -5,6 +5,22 @@ All notable changes to VimDF will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.3] - 2026-12-20 (fork)
+
+### Added
+- **Zoom preset shortcuts**: `zf` (fit page), `zh` (fit height), `zw` (fit
+  width, same as `0`) and `z1` (actual size, 100%) under the existing `z`
+  view prefix. The default startup zoom is fit page, but until now there was
+  no shortcut to get back to it after zooming.
+- **Direct VISUAL from normal mode**: `v` / `V` / `Ctrl-V` now enter caret
+  VISUAL (character / line / block) immediately, instead of requiring `i`
+  first. Motions, `y` yank and `H` highlight work as before.
+- **Page stepping**: `]` / `[` jump to the next / previous page (top
+  aligned) in the focused pane.
+- **Theme switching while reading**: `:theme [auto|dark|light]` sets the UI
+  and page theme, and `zd` (or bare `:theme`) toggles between dark and
+  light. The choice is written to synced settings, so Options updates too.
+
 ## [0.9.2] - 2026-12-20 (fork)
 
 ### Added

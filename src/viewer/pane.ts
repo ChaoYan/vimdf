@@ -632,4 +632,16 @@ export abstract class Pane {
   fitWidth(): void {
     this.pdfViewer.currentScaleValue = "page-width";
   }
+
+  fitHeight(): void {
+    this.pdfViewer.currentScaleValue = "page-height";
+  }
+
+  fitPage(): void {
+    this.pdfViewer.currentScaleValue = "page-fit";
+  }
+
+  actualSize(): void {
+    this.pdfViewer.currentScaleValue = "page-actual";
+  }
 }

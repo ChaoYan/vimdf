@@ -202,6 +202,18 @@ export class CaretMode {
     this.render();
   }
 
+  /**
+   * Enter a VISUAL mode straight from normal mode (`v` / `V` / Ctrl-V),
+   * skipping the intermediate `i` → `v` sequence. Seeds the caret from the
+   * viewport exactly like `enterInsert()`; if the page has no text layer
+   * nothing changes (and the usual status message is shown).
+   */
+  enterVisualFromNormal(kind: "visual" | "visual-line" | "visual-block"): void {
+    if (this.kind === "off") this.enterInsert();
+    if (this.kind === "off" || !this.caret) return;
+    this.enterVisual(kind);
+  }
+
   exit(): void {
     this.kind = "off";
     this.caretPane = null;

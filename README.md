@@ -33,7 +33,8 @@ VimDF replaces Chrome's built-in PDF viewer with a modal, keyboard-driven one. I
 
 ## ✨ Features
 
-- **Vim-style navigation** — `j`/`k`/`h`/`l`, `gg`/`G`/`{n}G`, `Ctrl-d`/`Ctrl-u`/`Ctrl-f`/`Ctrl-b`
+- **Vim-style navigation** — `j`/`k`/`h`/`l`, `gg`/`G`/`{n}G`, `]`/`[` next/previous page, `Ctrl-d`/`Ctrl-u`/`Ctrl-f`/`Ctrl-b`
+- **Zoom presets** — `+`/`-` zoom steps, `0` fit width, and `zf` / `zh` / `zw` / `z1` for fit page / fit height / fit width / 100% actual size
 - **Tab navigation** (Vimium-compatible) — `J`/`K` previous/next tab, `g0`/`g$` first/last, `t` new tab, `x` close. Fills the gap left by Vimium not being able to bind keys on Chrome's PDF viewer
 - **Search** — `/` to query, `n`/`N` to cycle matches
 - **Fuzzy finder** (`T`) — Telescope-style picker across outline, figure/table captions, marks, highlights, and full text. Live preview with page thumbnail and highlighted snippet
@@ -50,7 +51,7 @@ VimDF replaces Chrome's built-in PDF viewer with a modal, keyboard-driven one. I
   </p>
 - **Jump list** — `Ctrl-O` / `Ctrl-I` / `Tab` to traverse your jump history (like Vim's `''` stack)
 - **Outline sidebar** — `o` toggles table of contents, auto-focuses the section you're currently reading; `j`/`k` moves selection, `Enter` jumps
-- **Caret mode** — `i` enters a Vim-modal caret over the text layer:
+- **Caret mode** — `i` enters a Vim-modal caret over the text layer (or `v` / `V` / `Ctrl-V` jumps straight into char / line / block VISUAL):
   - `h`/`l`/`w`/`b`/`e` for char/word motion, `W`/`B`/`E` for WORD motion
   - `j`/`k` column-aware line motion, `Ctrl-h`/`Ctrl-l` for column jumps
   - `0`/`^`/`$` line ends, `zz`/`zt`/`zb` caret-recentering
@@ -69,7 +70,7 @@ VimDF replaces Chrome's built-in PDF viewer with a modal, keyboard-driven one. I
 
 - **Publisher shims** — auto-redirects Science / OpenReview / ACM / arXiv viewer pages to the raw PDF so you stay in VimDF
 - **Remembers last page** per document (toggleable). Also keeps within-page scroll position across **livereload reloads** — when a watcher regenerates a PDF and the iframe URL gets a cache-bust `?t=…`, VimDF treats it as the same document and restores your previous page + scroll offset, so the view doesn't jump on every recompile
-- **Theming** — Auto/Dark/Light; customizable hint & status-bar colors
+- **Theming** — Auto/Dark/Light; `zd` or `:theme [auto|dark|light]` switches theme without leaving the viewer; customizable hint & status-bar colors
 - **Keymap aliases** — bind your own keys to half/full-page scroll commands
 - **Scrollable & searchable help** — `?` opens the keybinding reference; `j`/`k` to scroll, `/` to filter live
 
