@@ -6,8 +6,11 @@
  * downstream — canvas, text layer, links, find, caret mode, finder previews —
  * lays the page out at the cropped size with no changes of its own. The
  * `page-fit` / `page-width` zoom presets then enlarge the text to fill the
- * window. The PDF file itself is never modified; Download still returns the
- * original bytes, and Print asks for `originalView()` so it prints unscropped.
+ * window. Auto mode also drops small detached bands at the top / bottom page
+ * edge (page numbers, short running headers / footers) from the content box,
+ * unless their text layer shows real prose. The PDF file itself is never
+ * modified; Download still returns the original bytes, and Print asks for
+ * `originalView()` so it prints unscropped.
  *
  * User highlights are stored as fractions of the ORIGINAL (uncropped) page;
  * `rectStoredToVisible` / `rectVisibleToStored` move them between that space
@@ -20,7 +23,7 @@ import type { HighlightRect } from "./highlights";
 /** PDF user-space view box: [xMin, yMin, xMax, yMax]. */
 export type Box = [number, number, number, number];
 
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
 /** Long side of the low-res probe render used for margin detection, in px. */
 const PROBE_LONG_SIDE = 160;
 /**
@@ -37,6 +40,22 @@ const KEEP_RATIO = 0.92;
 /** Reject implausibly small boxes (detector noise) and leave the page alone. */
 const MIN_RATIO = 0.2;
 const PT_PER_MM = 72 / 25.4;
+// Page numbers, running feet and similar page furniture form a small,
+// detached ink band near the top or bottom edge. These thresholds decide
+// when an outer band is small and isolated enough to be dropped from the
+// content box (all relative to the probe page, so resolution-independent).
+/** Outer share of the page height where furniture is allowed to sit. */
+const FURNITURE_EDGE_ZONE = 0.16;
+/** Tallest band still considered a single line of furniture. */
+const FURNITURE_MAX_HEIGHT = 0.035;
+/** Widest band still considered a short line rather than body text. */
+const FURNITURE_MAX_WIDTH = 0.4;
+/** Minimum blank gap between furniture and the body, share of page height. */
+const FURNITURE_MIN_GAP = 0.015;
+/** ...and the gap must also be at least this many band heights. */
+const FURNITURE_GAP_FACTOR = 1.5;
+/** Probe-pixel gaps this small are merged into one ink band. */
+const FURNITURE_MERGE_GAP = 2;
 
 interface PageState {
   proxy: PDFPageProxy;
@@ -52,7 +71,16 @@ interface PageState {
 interface CachedDetection {
   v: number;
   numPages: number;
+  /** The `cropTrimFurniture` setting the boxes were measured with. */
+  trimFurniture: boolean;
   boxes: Array<Box | null>;
+}
+
+interface InkBand {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
 }
 
 export class CropController {
@@ -60,6 +88,8 @@ export class CropController {
   private mode: CropMode = "off";
   private settings: Settings | null = null;
   private cacheKey = "";
+  /** Furniture-trimming setting the in-memory content boxes were measured with. */
+  private detectedTrim: boolean | null = null;
   // Bumped by every prepare(); async detection checks it so a superseded
   // load can't write stale boxes or a stale cache entry.
   private gen = 0;
@@ -99,7 +129,13 @@ export class CropController {
     }
     if (gen !== this.gen) return;
     this.pages = pages;
+    this.detectedTrim = null;
     await this.setMode(mode, { onProgress });
+  }
+
+  /** Pick up a fresh Settings object when Options change while open. */
+  updateSettings(settings: Settings): void {
+    this.settings = settings;
   }
 
   /**
@@ -192,10 +228,23 @@ export class CropController {
     gen: number,
     onProgress?: (done: number, total: number) => void,
   ): Promise<void> {
+    const settings = this.settings;
+    if (!settings) return;
+    const trimFurniture = settings.cropTrimFurniture !== false;
     const pages = this.pages;
+    // Flipping the "trim page numbers / footers" option changes what the
+    // boxes mean, so boxes measured with the other setting are stale.
+    if (this.detectedTrim !== trimFurniture) {
+      for (const p of pages) p.contentBox = undefined;
+      this.detectedTrim = trimFurniture;
+    }
     if (pages.every((p) => p.contentBox !== undefined)) return;
 
-    const cached = await loadDetection(this.cacheKey, pages.length);
+    const cached = await loadDetection(
+      this.cacheKey,
+      pages.length,
+      trimFurniture,
+    );
     if (gen !== this.gen) return;
     if (cached) {
       for (let i = 0; i < pages.length; i++) pages[i].contentBox = cached[i];
@@ -213,7 +262,7 @@ export class CropController {
         const p = pages[i];
         let box: Box | null = null;
         try {
-          box = await detectContentBox(p.proxy);
+          box = await detectContentBox(p.proxy, p.orig, trimFurniture);
         } catch (err) {
           console.warn(`VimDF: margin detection failed on page ${i + 1}:`, err);
         }
@@ -224,9 +273,12 @@ export class CropController {
     };
     await Promise.all(Array.from({ length: Math.min(4, total) }, () => worker()));
     if (gen !== this.gen) return;
+    // Drop results if the setting changed while this batch was running.
+    if (this.detectedTrim !== trimFurniture) return;
     void saveDetection(
       this.cacheKey,
       total,
+      trimFurniture,
       pages.map((p) => p.contentBox ?? null),
     );
   }
@@ -240,17 +292,28 @@ export class CropController {
  * off-white scans and solid-coloured slides work too). Row / column ink
  * counts with a small occupancy threshold shrug off stray speckles.
  *
- * Returned in PDF user space, unrotated — `getViewport` handles rotation on
- * the way out via `convertToPdfPoint`.
+ * With `trimFurniture`, small ink bands near the top / bottom edge that are
+ * detached from the body by a wide blank gap — page numbers, short running
+ * feet/headers — are dropped from the box. A text-layer check vetoes the
+ * trim when the band actually holds prose, so a short last line of text is
+ * kept; scanned pages without text fall back to the geometry alone.
+ *
+ * Always measures the ORIGINAL page box (`orig`), even while the proxy is
+ * advertising another crop, and returns the box in PDF user space
+ * (unrotated) — `makePdfViewport` handles rotation on the way out.
  */
-async function detectContentBox(page: PDFPageProxy): Promise<Box | null> {
-  const orig = copyBox(page.view);
-  const base = page.getViewport({ scale: 1 });
+async function detectContentBox(
+  page: PDFPageProxy,
+  orig: Box,
+  trimFurniture: boolean,
+): Promise<Box | null> {
+  const userUnit = page.userUnit ?? 1;
+  const base = makeViewport(orig, page.rotate, 1, userUnit);
   const longest = Math.max(base.width, base.height);
   if (!(longest > 0)) return null;
 
   const scale = Math.min(1, Math.max(PROBE_LONG_SIDE / longest, 1 / MAX_PROBE_PT_PER_PX));
-  const vp = page.getViewport({ scale });
+  const vp = makePdfViewport(orig, page.rotate, scale, userUnit);
   const w = Math.max(1, Math.ceil(vp.width));
   const h = Math.max(1, Math.ceil(vp.height));
   const canvas = document.createElement("canvas");
@@ -259,13 +322,21 @@ async function detectContentBox(page: PDFPageProxy): Promise<Box | null> {
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) return null;
 
-  await page.render({ canvasContext: ctx, viewport: vp, background: "#ffffff" })
-    .promise;
+  // Print intent renders synchronously (no requestAnimationFrame), so a
+  // background tab or a hidden iframe can't stall detection.
+  await page.render({
+    canvasContext: ctx,
+    viewport: vp,
+    background: "#ffffff",
+    intent: "print",
+  }).promise;
   const { data } = ctx.getImageData(0, 0, w, h);
   const bg = estimateBackground(data, w, h);
 
+  const ink = new Uint8Array(w * h);
   const rowInk = new Uint32Array(h);
-  const colInk = new Uint32Array(w);
+  const rowMinX = new Int32Array(h).fill(w);
+  const rowMaxX = new Int32Array(h).fill(-1);
   for (let y = 0; y < h; y++) {
     let i = y * w * 4;
     for (let x = 0; x < w; x++, i += 4) {
@@ -274,31 +345,100 @@ async function detectContentBox(page: PDFPageProxy): Promise<Box | null> {
         Math.abs(data[i + 1] - bg[1]) +
         Math.abs(data[i + 2] - bg[2]);
       if (d > INK_DELTA) {
+        ink[y * w + x] = 1;
         rowInk[y]++;
-        colInk[x]++;
+        if (x < rowMinX[y]) rowMinX[y] = x;
+        if (x > rowMaxX[y]) rowMaxX[y] = x;
       }
     }
   }
 
   const minRow = Math.max(2, Math.round(w * OCCUPANCY));
   const minCol = Math.max(2, Math.round(h * OCCUPANCY));
+
+  // Group occupied rows into ink bands, bridging hairline gaps so one line
+  // of text stays one band.
+  const bands: InkBand[] = [];
+  for (let y = 0; y < h; y++) {
+    if (rowInk[y] < minRow) continue;
+    const prev = bands[bands.length - 1];
+    if (prev && y - prev.bottom - 1 <= FURNITURE_MERGE_GAP) {
+      prev.bottom = y;
+      if (rowMinX[y] < prev.left) prev.left = rowMinX[y];
+      if (rowMaxX[y] > prev.right) prev.right = rowMaxX[y];
+    } else {
+      bands.push({ top: y, bottom: y, left: rowMinX[y], right: rowMaxX[y] });
+    }
+  }
+  if (!bands.length) return null; // blank page
+
+  const dropped = new Uint8Array(bands.length);
+  if (trimFurniture && bands.length > 1) {
+    let textContent: Promise<TextContentLike | null> | null = null;
+    const loadText = (): Promise<TextContentLike | null> => {
+      if (!textContent) {
+        textContent = page
+          .getTextContent()
+          .then((c) => c as unknown as TextContentLike)
+          .catch(() => null);
+      }
+      return textContent;
+    };
+    const shouldDrop = async (
+      band: InkBand,
+      neighbor: InkBand,
+      topSide: boolean,
+    ): Promise<boolean> => {
+      if (!isEdgeFurnitureBand(band, neighbor, topSide, w, h)) return false;
+      return acceptsFurnitureText(await textInBand(band, vp, loadText));
+    };
+    let first = 0;
+    let last = bands.length - 1;
+    while (last - first >= 1) {
+      if (!(await shouldDrop(bands[first], bands[first + 1], true))) break;
+      dropped[first] = 1;
+      first++;
+    }
+    while (last - first >= 1) {
+      if (!(await shouldDrop(bands[last], bands[last - 1], false))) break;
+      dropped[last] = 1;
+      last--;
+    }
+  }
+
+  const excluded = new Uint8Array(h);
+  for (let b = 0; b < bands.length; b++) {
+    if (!dropped[b]) continue;
+    for (let y = bands[b].top; y <= bands[b].bottom; y++) excluded[y] = 1;
+  }
+
   let top = -1;
   let bottom = -1;
-  let left = -1;
-  let right = -1;
   for (let y = 0; y < h; y++) {
-    if (rowInk[y] >= minRow) {
+    if (!excluded[y] && rowInk[y] >= minRow) {
       if (top < 0) top = y;
       bottom = y;
     }
   }
+  if (top < 0) return null;
+
+  const colInk = new Uint32Array(w);
+  for (let y = 0; y < h; y++) {
+    if (excluded[y]) continue;
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      if (ink[row + x]) colInk[x]++;
+    }
+  }
+  let left = -1;
+  let right = -1;
   for (let x = 0; x < w; x++) {
     if (colInk[x] >= minCol) {
       if (left < 0) left = x;
       right = x;
     }
   }
-  if (top < 0 || left < 0) return null; // blank page
+  if (left < 0) return null;
 
   // One pixel past the last ink row/column so the box covers it fully.
   const [ax, ay] = vp.convertToPdfPoint(left, top);
@@ -310,6 +450,156 @@ async function detectContentBox(page: PDFPageProxy): Promise<Box | null> {
     Math.max(ay, by),
   ];
   return clampBox(box, orig);
+}
+
+/**
+ * A small single-line band sitting inside the top/bottom edge zone with a
+ * wide blank gap between it and the next band (the body).
+ */
+function isEdgeFurnitureBand(
+  band: InkBand,
+  neighbor: InkBand,
+  topSide: boolean,
+  w: number,
+  h: number,
+): boolean {
+  const bandH = band.bottom - band.top + 1;
+  const bandW = band.right - band.left + 1;
+  if (bandH > h * FURNITURE_MAX_HEIGHT) return false;
+  if (bandW > w * FURNITURE_MAX_WIDTH) return false;
+  const minGap = Math.max(h * FURNITURE_MIN_GAP, bandH * FURNITURE_GAP_FACTOR);
+  if (topSide) {
+    if (band.bottom > h * FURNITURE_EDGE_ZONE) return false;
+    return neighbor.top - band.bottom - 1 >= minGap;
+  }
+  if (band.top < h * (1 - FURNITURE_EDGE_ZONE)) return false;
+  return band.top - neighbor.bottom - 1 >= minGap;
+}
+
+interface RawTextItem {
+  str?: unknown;
+  transform?: unknown;
+  width?: unknown;
+  height?: unknown;
+}
+
+interface TextContentLike {
+  items?: unknown;
+}
+
+/** Concatenate the text-layer strings whose viewport boxes touch `band`. */
+async function textInBand(
+  band: InkBand,
+  vp: PageViewport,
+  load: () => Promise<TextContentLike | null>,
+): Promise<string> {
+  const content = await load();
+  const items = content?.items;
+  if (!Array.isArray(items)) return "";
+  const parts: string[] = [];
+  for (const raw of items as RawTextItem[]) {
+    if (!raw || typeof raw.str !== "string" || raw.str.length === 0) continue;
+    const bounds = textItemBounds(raw, vp);
+    if (!bounds) continue;
+    const [x0, y0, x1, y1] = bounds;
+    if (x1 < band.left - 2 || x0 > band.right + 3) continue;
+    if (y1 < band.top - 2 || y0 > band.bottom + 3) continue;
+    parts.push(raw.str);
+  }
+  return parts.join(" ").trim();
+}
+
+/** Viewport-space bounding box of one PDF.js text item. */
+function textItemBounds(
+  item: RawTextItem,
+  vp: PageViewport,
+): [number, number, number, number] | null {
+  const tr = item.transform;
+  if (!Array.isArray(tr) || tr.length < 6) return null;
+  const [a, b, c, d, e, f] = tr as number[];
+  if (
+    ![a, b, c, d, e, f].every(
+      (n) => typeof n === "number" && Number.isFinite(n),
+    )
+  ) {
+    return null;
+  }
+  const width =
+    typeof item.width === "number" && Number.isFinite(item.width)
+      ? item.width
+      : 0;
+  const height =
+    typeof item.height === "number" && Number.isFinite(item.height)
+      ? item.height
+      : 0;
+  // Baseline runs along the normalised (a, b) direction for `width` user
+  // units; the glyph box extends by the (c, d) vector (length = font height).
+  const adv = Math.hypot(a, b);
+  const ux = adv > 1e-6 ? a / adv : 1;
+  const uy = adv > 1e-6 ? b / adv : 0;
+  let hx = c;
+  let hy = d;
+  if (Math.hypot(hx, hy) < 1e-6) {
+    hx = 0;
+    hy = height;
+  }
+  const corners: Array<[number, number]> = [
+    [e, f],
+    [e + ux * width, f + uy * width],
+    [e + hx, f + hy],
+    [e + ux * width + hx, f + uy * width + hy],
+  ];
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const [px, py] of corners) {
+    const [vx, vy] = vp.convertToViewportPoint(px, py);
+    if (vx < x0) x0 = vx;
+    if (vx > x1) x1 = vx;
+    if (vy < y0) y0 = vy;
+    if (vy > y1) y1 = vy;
+  }
+  if (![x0, y0, x1, y1].every(Number.isFinite)) return null;
+  return [x0, y0, x1, y1];
+}
+
+const CN_PAGE_DIGITS = "0-9零〇一二三四五六七八九十百千两";
+
+const PAGE_NUMBER_PATTERNS: RegExp[] = [
+  // 1, 1 / 12, 3 of 12, Page 4, Page 4 of 12, p. 3, 1-1, 1.2.3
+  /^(?:page|p\.?)?\d{1,4}(?:(?:of|[-–—./])\d{1,4})*$/i,
+  // Chapter 1-1, ch. 2
+  /^(?:chapter|ch\.?)\d{1,4}(?:[-–—./]\d{1,4})*$/i,
+  // 第 1 页, 第 1 页 共 12 页, 第一页 共 X 页
+  new RegExp(`^第?[${CN_PAGE_DIGITS}]+页(?:[,，、\\/／]?共[${CN_PAGE_DIGITS}xX]+页)?$`),
+  // 第 1 章-1
+  new RegExp(`^第[${CN_PAGE_DIGITS}]+章[-–—.]?\\d+$`),
+  // - 1 -, — 1 —, · 1 ·, * 1 *
+  /^[-–—~·•‣◦*]+[0-9ivxlcdm]+[-–—~·•‣◦*]+$/i,
+  // [1], (1), 1, 1-1
+  /^[\[(（【]?[0-9]{1,4}(?:[-–—./／][0-9]{1,4})*[\])）】]?$/,
+  // I, iv, I., (iii)
+  /^[\[(（【]?[ivxlcdm]{1,8}[.)\]）】]?$/i,
+];
+
+/** True when `text` is just a page number in a common (esp. Word) format. */
+export function looksLikePageNumber(text: string): boolean {
+  const compact = text.replace(/\s+/g, "");
+  if (!compact || compact.length > 24) return false;
+  return PAGE_NUMBER_PATTERNS.some((re) => re.test(compact));
+}
+
+/**
+ * May a candidate furniture band be dropped?
+ * Empty text (scanned / outlined glyphs) and page-number-like text pass;
+ * real prose or a running title vetoes the trim.
+ */
+function acceptsFurnitureText(text: string): boolean {
+  const t = text.trim();
+  if (!t) return true;
+  if (looksLikePageNumber(t)) return true;
+  return !/\p{L}/u.test(t);
 }
 
 /** Median colour of a sparse sample of the page's border ring. */
@@ -621,6 +911,7 @@ function mapRect(
 async function loadDetection(
   cacheKey: string,
   numPages: number,
+  trimFurniture: boolean,
 ): Promise<Array<Box | null> | null> {
   if (!cacheKey) return null;
   try {
@@ -630,6 +921,7 @@ async function loadDetection(
       !c ||
       c.v !== CACHE_VERSION ||
       c.numPages !== numPages ||
+      c.trimFurniture !== trimFurniture ||
       !Array.isArray(c.boxes) ||
       c.boxes.length !== numPages
     ) {
@@ -644,11 +936,17 @@ async function loadDetection(
 async function saveDetection(
   cacheKey: string,
   numPages: number,
+  trimFurniture: boolean,
   boxes: Array<Box | null>,
 ): Promise<void> {
   if (!cacheKey) return;
   try {
-    const entry: CachedDetection = { v: CACHE_VERSION, numPages, boxes };
+    const entry: CachedDetection = {
+      v: CACHE_VERSION,
+      numPages,
+      trimFurniture,
+      boxes,
+    };
     await chrome.storage.local.set({ [cacheKey]: entry });
   } catch {
     // Cache is best-effort; re-detection on the next open is the fallback.

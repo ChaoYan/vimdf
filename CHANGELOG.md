@@ -5,6 +5,33 @@ All notable changes to VimDF will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1] - 2026-12-20 (fork)
+
+### Added
+- **Auto crop drops page numbers and isolated edge headers/footers.** In auto
+  mode, a small single-line ink band near the top or bottom edge that is
+  separated from the body by a wide blank gap (page numbers in the usual Word
+  / LaTeX / WPS styles, short running feet or headers) no longer stretches
+  the crop box down to the footer, so the blank strip above it is trimmed
+  too. A PDF text-layer check vetoes the trim when the band actually holds
+  prose; scans without a text layer fall back to the geometry alone. Toggle
+  under Options → Margin cropping ("Drop page numbers & isolated edge headers
+  / footers", on by default). Detection cache version bumped to 2, so existing
+  documents are re-measured once.
+
+### Fixed
+- Crop detection now always measures the original page box. Previously,
+  switching straight from manual to auto mode probed the manually cropped
+  view instead of the whole page.
+- Changing Options while a document was open did not reach the crop
+  controller (it kept the settings object from load time), so new padding /
+  manual margins were ignored until reload; it now always uses the current
+  settings.
+- Auto-detection probe renders used PDF.js's display intent, which schedules
+  work through `requestAnimationFrame`, so detection stalled while the viewer
+  tab was hidden (e.g. while the Options tab had focus). Probes now use the
+  print intent, which renders synchronously without animation frames.
+
 ## [0.9.0] - 2026-12-20 (fork)
 
 ### Added

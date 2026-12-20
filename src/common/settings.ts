@@ -58,6 +58,9 @@ export interface Settings {
   cropMode: CropMode;
   // Breathing room kept around auto-detected content, in millimetres.
   cropPaddingMm: number;
+  // Auto mode: drop small detached bands near the top / bottom edge (page
+  // numbers, short running headers / footers) when they are page furniture.
+  cropTrimFurniture: boolean;
   // Manual margins, percent of the page's visible width / height (0–45).
   cropMarginTop: number;
   cropMarginRight: number;
@@ -87,6 +90,7 @@ export const DEFAULT_SETTINGS: Settings = {
   statusBarFontSize: 12,
   cropMode: "off",
   cropPaddingMm: 2,
+  cropTrimFurniture: true,
   cropMarginTop: 5,
   cropMarginRight: 5,
   cropMarginBottom: 5,

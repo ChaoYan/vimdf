@@ -60,6 +60,9 @@ const fields = {
   cropPaddingMm: document.getElementById(
     "cropPaddingMm",
   ) as HTMLInputElement,
+  cropTrimFurniture: document.getElementById(
+    "cropTrimFurniture",
+  ) as HTMLInputElement,
   cropMarginTop: document.getElementById("cropMarginTop") as HTMLInputElement,
   cropMarginRight: document.getElementById(
     "cropMarginRight",
@@ -199,6 +202,7 @@ function apply(settings: Settings): void {
   fields.statusBarFontSize.value = String(settings.statusBarFontSize);
   fields.cropMode.value = settings.cropMode;
   fields.cropPaddingMm.value = String(settings.cropPaddingMm);
+  fields.cropTrimFurniture.checked = settings.cropTrimFurniture;
   fields.cropMarginTop.value = String(settings.cropMarginTop);
   fields.cropMarginRight.value = String(settings.cropMarginRight);
   fields.cropMarginBottom.value = String(settings.cropMarginBottom);
@@ -272,6 +276,7 @@ function readForm(): Partial<Settings> {
     ),
     cropMode: fields.cropMode.value as CropMode,
     cropPaddingMm: clamp(parseFloat(fields.cropPaddingMm.value), 0, 30, 2),
+    cropTrimFurniture: fields.cropTrimFurniture.checked,
     cropMarginTop: clamp(parseFloat(fields.cropMarginTop.value), 0, 45, 5),
     cropMarginRight: clamp(parseFloat(fields.cropMarginRight.value), 0, 45, 5),
     cropMarginBottom: clamp(parseFloat(fields.cropMarginBottom.value), 0, 45, 5),

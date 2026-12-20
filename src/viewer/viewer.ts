@@ -408,6 +408,9 @@ export class Viewer extends Pane {
    * auto padding.
    */
   onCropSettingsChanged(): void {
+    // `settings` is replaced wholesale on every Options change; the crop
+    // controller keeps its own reference, so hand it the new object first.
+    this.crop.updateSettings(this.settings);
     if (!this.pdfDocument) return;
     const desired = this.cropModeChoice ?? this.settings.cropMode;
     if (desired === "off" && this.crop.currentMode === "off") return;
