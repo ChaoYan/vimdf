@@ -17,6 +17,9 @@ import {
 
 const fields = {
   theme: document.getElementById("theme") as HTMLSelectElement,
+  pageThemeAdapt: document.getElementById(
+    "pageThemeAdapt",
+  ) as HTMLInputElement,
   scrollStep: document.getElementById("scrollStep") as HTMLInputElement,
   hScrollStep: document.getElementById("hScrollStep") as HTMLInputElement,
   zoomStep: document.getElementById("zoomStep") as HTMLInputElement,
@@ -182,6 +185,7 @@ function applyInitialZoom(raw: string): void {
 
 function apply(settings: Settings): void {
   fields.theme.value = settings.theme;
+  fields.pageThemeAdapt.checked = settings.pageThemeAdapt;
   fields.scrollStep.value = String(settings.scrollStep);
   fields.hScrollStep.value = String(settings.hScrollStep);
   fields.zoomStep.value = String(settings.zoomStep);
@@ -251,6 +255,7 @@ function readInitialZoom(): string {
 function readForm(): Partial<Settings> {
   return {
     theme: fields.theme.value as Theme,
+    pageThemeAdapt: fields.pageThemeAdapt.checked,
     scrollStep: clamp(parseInt(fields.scrollStep.value, 10), 10, 500, 100),
     hScrollStep: clamp(parseInt(fields.hScrollStep.value, 10), 10, 500, 80),
     zoomStep: clamp(parseFloat(fields.zoomStep.value), 1.01, 2, 1.1),
@@ -275,7 +280,7 @@ function readForm(): Partial<Settings> {
       12,
     ),
     cropMode: fields.cropMode.value as CropMode,
-    cropPaddingMm: clamp(parseFloat(fields.cropPaddingMm.value), 0, 30, 2),
+    cropPaddingMm: clamp(parseFloat(fields.cropPaddingMm.value), 0, 30, 3),
     cropTrimFurniture: fields.cropTrimFurniture.checked,
     cropMarginTop: clamp(parseFloat(fields.cropMarginTop.value), 0, 45, 5),
     cropMarginRight: clamp(parseFloat(fields.cropMarginRight.value), 0, 45, 5),

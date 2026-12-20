@@ -717,10 +717,15 @@ function isUserCancellation(err: unknown): boolean {
   return /cancel|interrupt/i.test(msg);
 }
 
-function applyTheme(theme: Settings["theme"]): void {
+function applyTheme(theme: Settings["theme"], adaptPages = true): void {
   const klass = resolveThemeClass(theme);
   document.body.classList.remove("theme-dark", "theme-light");
   document.body.classList.add(klass);
+  // `page-dark` drives the inverted PDF page appearance in viewer.css. It is
+  // a body class (not tied to the page canvases) so toggling it is instant,
+  // covers every PDF.js page already rendered, split panes and the finder
+  // previews, and needs no re-render.
+  document.body.classList.toggle("page-dark", adaptPages && klass === "theme-dark");
 }
 
 function applyCustomStyles(s: Settings): void {
@@ -914,7 +919,7 @@ async function main(): Promise<void> {
   // anything else happens, and an unthemed frame is a white flash for the
   // length of the download.
   const settings = await loadSettings();
-  applyTheme(settings.theme);
+  applyTheme(settings.theme, settings.pageThemeAdapt);
   applyCustomStyles(settings);
   document.getElementById("statusLeft")!.textContent = "Loading…";
 
@@ -952,7 +957,7 @@ async function main(): Promise<void> {
   onSettingsChanged((next) => {
     viewer.settings = next;
     vim.updateSettings(next);
-    applyTheme(next.theme);
+    applyTheme(next.theme, next.pageThemeAdapt);
     applyCustomStyles(next);
     viewer.onCropSettingsChanged();
   });
@@ -961,7 +966,9 @@ async function main(): Promise<void> {
   window
     .matchMedia("(prefers-color-scheme: light)")
     .addEventListener("change", () => {
-      if (viewer.settings.theme === "auto") applyTheme("auto");
+      if (viewer.settings.theme === "auto") {
+        applyTheme("auto", viewer.settings.pageThemeAdapt);
+      }
     });
 
   void checkAndShowConflictWarning();

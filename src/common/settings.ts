@@ -16,6 +16,9 @@ export function isCropMode(v: unknown): v is CropMode {
 
 export interface Settings {
   theme: Theme;
+  // Dark theme: invert PDF page canvases so pages match the dark UI instead
+  // of glowing white. Off keeps every page in its original colours.
+  pageThemeAdapt: boolean;
   scrollStep: number; // px per j/k press
   hScrollStep: number; // px per h/l press
   zoomStep: number; // multiplicative factor per +/- press
@@ -70,6 +73,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: "auto",
+  pageThemeAdapt: true,
   scrollStep: 100,
   hScrollStep: 80,
   zoomStep: 1.1,
@@ -89,7 +93,7 @@ export const DEFAULT_SETTINGS: Settings = {
   statusBarFg: "",
   statusBarFontSize: 12,
   cropMode: "off",
-  cropPaddingMm: 2,
+  cropPaddingMm: 3,
   cropTrimFurniture: true,
   cropMarginTop: 5,
   cropMarginRight: 5,

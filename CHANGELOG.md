@@ -5,6 +5,22 @@ All notable changes to VimDF will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.2] - 2026-12-20 (fork)
+
+### Added
+- **PDF pages now follow the dark theme.** With Appearance → Theme set to
+  Dark (or Auto on a dark system), page canvases are inverted so the paper
+  matches the dark UI instead of glowing white — including both split panes
+  and finder preview thumbnails. Highlights and visual selections switch to
+  a screen blend so they stay visible on the dark page. A new Appearance
+  checkbox, "Adapt PDF pages to dark theme" (on by default), turns page
+  inversion off while keeping the dark UI.
+
+### Changed
+- Auto padding now defaults to **3 mm** (was 2 mm). The breathing room kept
+  around auto-detected content is slightly roomier out of the box; an
+  explicit value saved in Options is unchanged.
+
 ## [0.9.1] - 2026-12-20 (fork)
 
 ### Added

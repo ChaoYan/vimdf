@@ -68,6 +68,28 @@ body {
   box-shadow: 0 4px 14px var(--page-shadow);
 }
 
+/* Appearance → adapt PDF pages to dark theme (body.page-dark, see
+   applyTheme in viewer.ts). Inverting 88% maps a white page to #1f1f1f and
+   black ink to #e0e0e0 — the same pair as the dark UI's --bg/--fg; the 180°
+   hue rotation keeps coloured charts and images in roughly their original
+   hue. Applied to the canvases only, so highlights, carets, selections and
+   link overlays keep their own colours. */
+body.page-dark .pdfViewer .page {
+  background: #1f1f1f;
+  border-color: #2c2c2c;
+}
+
+body.page-dark .pdfViewer .page canvas {
+  filter: invert(0.88) hue-rotate(180deg);
+}
+
+/* Multiply highlights vanish on a dark page; screen lights the tint over
+   the dark canvas while keeping the inverted text legible. */
+body.page-dark .user-hl,
+body.page-dark .vim-selection-box {
+  mix-blend-mode: screen;
+}
+
 /* Status bar */
 #statusbar {
   position: absolute;
@@ -548,6 +570,11 @@ body.split-horizontal #refContainer.pane-focused {
   border: 1px solid #333;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
   background: #fff;
+}
+
+body.page-dark #finder .finder-preview-thumb canvas {
+  background: #1f1f1f;
+  filter: invert(0.88) hue-rotate(180deg);
 }
 
 #finder .finder-preview-body {
